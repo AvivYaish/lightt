@@ -17,13 +17,14 @@ Control night light (on/off and strength), HDR, and brightness using a single tr
 - Brown progress bar represents night light strength
 - Blue progress bar represents brightness
 
-<center>
 
-![](./pics/OnOn.png)  
-![](./pics/OffOn.png)  
-![](./pics/OffOff.png)  
-![](./pics/Strength.png)  
-![](./pics/Brightness.png)  
-![](./pics/Memory.png)  
+<p align="center">
 
-</center>
+<img width="400" alt="Night light on, HDR on." src="./pics/OnOn.png" /><br/>
+<img width="400" alt="Night light off, HDR on." src="./pics/OffOn.png" /><br/>
+<img width="400" alt="Night light off, HDR off." src="./pics/OffOff.png" /><br/>
+<img width="400" alt="Set night light strength by scrolling over the icon." src="./pics/Strength.png" /><br/>
+<img width="400" alt="Set brightness by right clicking the icon and scrolling." src="./pics/Brightness.png" /><br/>
+<img width="400" alt="Low memory usage." src="./pics/Memory.png" /><br/>
+
+</p>
