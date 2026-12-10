@@ -1,7 +1,7 @@
 # Usage: left-click for night light, middle-click for HDR, double left-click for both, scroll for night light strength, hold right for 0.25s and scroll for brightness.
 # Installation: `python -m pip install pywin32 pynput``
 # For HDR support, download HDRCmd.exe beside this script: https://github.com/res2k/HDRTray/releases
-# For brightness support, install Microsoft PowerToys and keep Power Display running: https://github.com/microsoft/PowerToys/releases
+# For external monitor brightness control, install Microsoft PowerToys and keep Power Display running: https://github.com/microsoft/PowerToys/releases
 import ctypes as ct
 import json
 import re
@@ -14,6 +14,8 @@ from ctypes import wintypes as wt
 from pathlib import Path
 
 import commctrl as cc
+import pythoncom
+import win32com.client
 import win32con as wc
 import win32gui as gui
 from pynput.mouse import Listener
@@ -96,6 +98,23 @@ def _hdr(exe: Path, toggle: bool) -> int:
     return code if code in (0, 1, 2) else 3
   return 3
 
+def _builtin(steps=0, known=None) -> dict[str, int]:
+  # Built-in panels don't use DDC/CI; Windows exposes their brightness through WMI instead.
+  with suppress(pythoncom.com_error, AttributeError):
+    pythoncom.CoInitialize()
+    wmi = win32com.client.GetObject(r'winmgmts:\\.\root\wmi')
+    levels = {m.InstanceName: m.CurrentBrightness for m in wmi.InstancesOf('WmiMonitorBrightness') if m.Active}
+    if not steps:
+      return levels
+    targets = {name: max(0, min(100, (known or {}).get(name, level) + 5 * steps)) for name, level in levels.items()}
+    for method in wmi.InstancesOf('WmiMonitorBrightnessMethods'):
+      if method.InstanceName in targets:
+        inputs = method.Methods_('WmiSetBrightness').InParameters.SpawnInstance_()
+        inputs.Properties_('Timeout').Value, inputs.Properties_('Brightness').Value = 0, targets[method.InstanceName]
+        method.ExecMethod_('WmiSetBrightness', inputs)
+    return targets
+  return {}
+
 def main():
   user = ct.windll.user32
   user.SetProcessDpiAwarenessContext(ct.c_void_p(-4))
@@ -151,17 +170,21 @@ def main():
     known = (baseline.result() or brightness(0, None, 0)) if steps else {}
     if steps and not known:
       return {}
+    outside = {n: v for n, v in known.items() if n.isdigit()}  # Power Display numbers its monitors.
+    levels = _builtin(steps, known) | (external(steps, outside) if outside or not steps else {})
+    time.sleep(0 if steps else max(0, ready_at - time.monotonic()))
+    return levels
+  def external(steps, known):
     args = ('up' if steps > 0 else 'down', '-n', ','.join(known), '--brightness', '--step', str(5 * abs(steps))) if steps else ('get', '--setting', 'brightness')
     with suppress(OSError, sp.TimeoutExpired, ValueError, KeyError):
       output = sp.run(['PowerToys.PowerDisplay.CLI.exe', *args, '--json'], capture_output=True, creationflags=sp.CREATE_NO_WINDOW, timeout=5 + 3 * len(known)).stdout
       if not steps:
-        time.sleep(max(0, ready_at - time.monotonic()))
         return {str(m['monitor']['number']): int(s['display'][:-1]) for m in json.loads(output)['monitors'] for s in m['settings'] if s['supported'] and s['display']}
       actual = {str(r['monitor']['number']): int(r['afterDisplay'][:-1]) for r in map(json.loads, output.splitlines())}
       if actual.keys() == known.keys():
         return actual
       known = known | actual
-    return known | {n: v for n, v in brightness(0, None, 0).items() if n in known} if steps else {}
+    return known | {n: v for n, v in external(0, {}).items() if n in known} if steps else {}
   def brightness_bar(steps=0, _=0):
     if jobs and jobs[-1][1].done():
       jobs[:] = jobs[-1:]
